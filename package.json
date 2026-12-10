@@ -5,7 +5,8 @@
   "scripts": {
     "serve": "vue-cli-service serve",
     "build": "vue-cli-service build",
-    "lint": "vue-cli-service lint"
+    "lint": "vue-cli-service lint",
+    "test:browser": "node e2e/workday.cjs"
   },
   "dependencies": {
     "@j-t-mcc/vue3-chartjs": "^1.3.0",

@@ -1,24 +1,43 @@
-# transport-company-application-frontend
+# АвтоПарк ТО
 
-## Project setup
-```
-npm install
+Клиент Vue для учёта парка, технического обслуживания и выпуска на линию.
+
+## Запуск с нуля
+
+1. Запустите серверную ветку `thesis-recovery` на PostgreSQL согласно её инструкции. Spring Boot применит миграции сам. Для демонстрации загрузите синтетический набор. [Инструкция сервера](https://github.com/azujkova-chlorum/Transport-company-application/blob/thesis-recovery/README.md)
+2. Используйте Node.js 18 или новее. В проверочном окружении использовались Node.js 24.22.3 и npm 11.19.1.
+3. Установите зависимости из lock-файла и запустите Vue.
+
+```sh
+npm ci
+API_PROXY_TARGET=http://127.0.0.1:8080 npm run serve -- --host 127.0.0.1 --port 3000
 ```
 
-### Compiles and hot-reloads for development
-```
-npm run serve
-```
+Откройте `http://localhost:3000`. По умолчанию Vue CLI передаёт запросы `/api` на `http://127.0.0.1:8080`. Если сервер использует другой порт, задайте `API_PROXY_TARGET` при запуске. Для сборки с отдельным адресом API укажите `VUE_APP_API_URL` до сборки и проверьте разрешённый CORS origin на сервере. При развёртывании на одном origin отдавайте файлы из `dist`, перенаправляйте `/api` на сервер и обрабатывайте маршруты Vue через `index.html`.
 
-### Compiles and minifies for production
-```
+```sh
 npm run build
 ```
 
-### Lints and fixes files
-```
-npm run lint
+## Роли
+
+- `ADMIN` настраивает нормы и финансовый прогноз, работает с парком, выпуском, осмотрами и заявками.
+- `DISPATCHER` ведёт парк и выпуск, регистрирует неисправности, просматривает календарь и прогноз.
+- `INSPECTOR` проводит предрейсовый контроль и регистрирует заявки.
+- `MEDIC` принимает решение по медосмотру.
+- `MECHANIC` берёт заявки в работу и закрывает ремонт или ТО.
+- `DEVICE` передаёт координаты через API. Пункты рабочего меню для этой роли отсутствуют.
+
+## Браузерный сценарий
+
+Подготовьте пустую отдельную базу `transport_e2e`. После миграций запустите сервер с этой БД и загрузите только шесть синтетических учётных записей через `demo/prepare.sql` с параметром `-v demo_accounts_only=true`. Установите Playwright для прогона и Chromium.
+
+```sh
+npm install --no-save --package-lock=false playwright@1.62.1
+npx playwright install chromium
+FRONTEND_URL=http://127.0.0.1:3000 E2E_DATABASE=transport_e2e npm run test:browser
 ```
 
-### Customize configuration
-See [Configuration Reference](https://cli.vuejs.org/config/).
+Перед прогоном задайте `DEMO_PASSWORD` в окружении. Скрипт вызывает `psql` для двух тестовых действий, поэтому укажите параметры подключения через `PGHOST`, `PGPORT`, `PGUSER` и, при необходимости, `PGPASSFILE`. Можно указать исполняемый файл `E2E_PSQL`, системный Chromium через `CHROMIUM_PATH` и папку снимков через `E2E_SCREENSHOTS`.
+
+Сценарий работает с реальными API и PostgreSQL, создаёт записи синтетического рабочего дня и занимает чистую тестовую базу. Для повторения подготовьте новую пустую БД с префиксом `transport_e2e`. Проверка сообщения о сетевом сбое намеренно прерывает один запрос в браузере, затем повторяет действие через настоящий сервер.
