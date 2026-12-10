@@ -28,7 +28,7 @@ function setToken(token){
 }
 
 function removeUser(){
-    localStorage.clear();
+    localStorage.removeItem("user");
 }
 
 function isUserInLocalStorage(){

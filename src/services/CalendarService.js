@@ -17,11 +17,6 @@ async function getMaintDates(id) {
 }
 
 async function getCarsYearMaintCalendar() {
-    return await HTTP.get("/api/calendar/maint-cars", getHeaders())
-        .then((response)=>{
-            return response.data;
-        }).catch((error)=>{
-            console.log(error.response);
-            return {status: error.response.status};
-        });
+    const response = await HTTP.get("/api/calendar/maint-cars", getHeaders());
+    return response.data;
 }

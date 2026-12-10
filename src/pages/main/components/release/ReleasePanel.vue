@@ -10,7 +10,13 @@
       <div class="rl-tile warn"><div class="n">{{ count('denied') }}</div><div class="t">не допущены к выпуску</div></div>
     </div>
 
-    <div v-if="message" :class="['rl-msg', message.ok ? 'ok' : 'bad']">{{ message.text }}</div>
+    <div v-if="loadError" class="rl-msg bad" role="alert">{{ loadError }}</div>
+    <div v-if="message" :class="['rl-msg', message.ok ? 'ok' : 'bad']" :role="message.ok ? 'status' : 'alert'">
+      {{ message.text }}
+      <ul v-if="message.reasons?.length">
+        <li v-for="reason in message.reasons" :key="reason">{{ reason }}</li>
+      </ul>
+    </div>
 
     <table class="rl-table">
       <tr>
@@ -32,13 +38,13 @@
         <td><span :class="['rl-chip', chipClass(car)]">{{ statusText(car) }}</span></td>
         <td>
           <span v-if="car.status === 'ON_LINE'">{{ car.waybill }}</span>
-          <select v-else class="rl-select" v-model="selectedRoute[car.id]" :disabled="car.reasons.length > 0">
+          <select v-else class="rl-select" v-model="selectedRoute[car.id]" :disabled="pending || car.reasons.length > 0" aria-label="Маршрут">
             <option v-for="r in routes" :key="r.id" :value="r.id">{{ r.number }} {{ r.name }}</option>
           </select>
         </td>
         <td>
-          <button v-if="car.status === 'ON_LINE'" class="rl-btn outline" @click="returnCar(car)">Вернуть с линии</button>
-          <button v-else class="rl-btn" :disabled="car.reasons.length > 0" @click="release(car)">Выпустить</button>
+          <button v-if="car.status === 'ON_LINE'" class="rl-btn outline" :disabled="pending || loading" @click="returnCar(car)">Вернуть с линии</button>
+          <button v-else class="rl-btn" :disabled="pending || loading || !!loadError || car.reasons.length > 0 || !selectedRoute[car.id]" @click="release(car)">Выпустить</button>
         </td>
       </tr>
     </table>
@@ -58,31 +64,46 @@
 <script>
 import {ReleaseService} from "@/services/ReleaseService";
 import {WaybillService} from "@/services/WaybillService";
+import {apiErrorMessage} from "@/utils/ApiError";
 
 export default {
   name: "ReleasePanel",
   data() {
-    return {board: [], routes: [], waybills: [], selectedRoute: {}, message: null};
+    return {board: [], routes: [], waybills: [], selectedRoute: {}, message: null, loadError: '', pending: false, loading: false, timer: null};
   },
   mounted() {
     this.load();
+    this.timer = setInterval(() => { if (!this.pending && !this.loading) this.load(); }, 5000);
+  },
+  beforeUnmount() {
+    clearInterval(this.timer);
   },
   methods: {
     async load() {
-      this.routes = await ReleaseService.getRoutes();
-      this.board = await ReleaseService.getBoard();
-      this.waybills = await WaybillService.getActual();
-      this.board.forEach((c, i) => {
-        if (!this.selectedRoute[c.id] && this.routes.length) this.selectedRoute[c.id] = this.routes[i % this.routes.length].id;
-      });
+      this.loading = true;
+      try {
+        [this.routes, this.board, this.waybills] = await Promise.all([
+          ReleaseService.getRoutes(), ReleaseService.getBoard(), WaybillService.getActual()
+        ]);
+        this.board.forEach((car, index) => {
+          if (this.routes.length && !this.routes.some(route => route.id === this.selectedRoute[car.id])) {
+            this.selectedRoute[car.id] = this.routes[index % this.routes.length].id;
+          }
+        });
+        this.loadError = '';
+      } catch (error) {
+        this.loadError = apiErrorMessage(error, 'Не удалось обновить данные выпуска.');
+      } finally {
+        this.loading = false;
+      }
     },
     state(car) {
       if (car.status === 'ON_LINE') return 'online';
       if (car.status === 'BLOCKED') return 'blocked';
       return car.reasons.length ? 'denied' : 'ready';
     },
-    count(s) {
-      return this.board.filter(c => this.state(c) === s).length;
+    count(status) {
+      return this.board.filter(car => this.state(car) === status).length;
     },
     chipClass(car) {
       return {online: 'online', blocked: 'blocked', denied: 'gray', ready: 'ready'}[this.state(car)];
@@ -90,36 +111,56 @@ export default {
     statusText(car) {
       return {online: 'на линии', blocked: 'заблокирован', denied: 'нет допуска', ready: 'готов'}[this.state(car)];
     },
+    nearestMaintenance(car) {
+      return [
+        {name: 'ТО-1', km: car.kmBeforeTo1},
+        {name: 'ТО-2', km: car.kmBeforeTo2},
+        {name: 'КР', km: car.kmBeforeKr}
+      ].reduce((nearest, item) => item.km < nearest.km ? item : nearest);
+    },
     toClass(car) {
-      const min = Math.min(car.kmBeforeTo1, car.kmBeforeTo2, car.kmBeforeKr);
-      return min < 0 ? 'rl-bad' : (car.kmBeforeTo1 < 300 ? 'rl-warn' : 'rl-ok');
+      const {km} = this.nearestMaintenance(car);
+      return km <= 0 ? 'rl-bad' : (km < 300 ? 'rl-warn' : 'rl-ok');
     },
     toText(car) {
-      if (Math.min(car.kmBeforeTo1, car.kmBeforeTo2, car.kmBeforeKr) < 0) return 'просрочено';
-      if (car.kmBeforeTo1 < 300) return 'скоро ТО-1 (' + Math.round(car.kmBeforeTo1) + ' км)';
-      return 'ТО-1 через ' + Math.round(car.kmBeforeTo1) + ' км';
+      const {name, km} = this.nearestMaintenance(car);
+      return km <= 0 ? name + ' просрочено' : name + ' через ' + Math.round(km) + ' км';
     },
     async release(car) {
-      const res = await WaybillService.release(car.id, car.driverId, this.selectedRoute[car.id]);
-      if (res && res.status === 201) {
-        this.message = {ok: true, text: 'Оформлен путевой лист ' + res.data.number + ' — ' + car.brand + ' ' + car.model + ' выпущен на линию'};
-      } else if (res && res.data && res.data.reasons) {
-        this.message = {ok: false, text: 'Выпуск запрещен: ' + res.data.reasons.join('; ')};
-      } else {
-        this.message = {ok: false, text: 'Не удалось оформить путевой лист'};
+      this.pending = true;
+      try {
+        const {number} = await WaybillService.release(car.id, car.driverId, this.selectedRoute[car.id]);
+        this.message = {ok: true, text: 'Оформлен путевой лист ' + number + ' — ' + car.brand + ' ' + car.model + ' выпущен на линию'};
+      } catch (error) {
+        const reasons = error.response?.data?.reasons;
+        this.message = error.response?.status === 409 && Array.isArray(reasons) && reasons.length
+          ? {ok: false, text: 'Выпуск запрещён', reasons}
+          : {ok: false, text: apiErrorMessage(error, 'Не удалось оформить путевой лист.')};
+      } finally {
+        await this.load();
+        this.pending = false;
       }
-      await this.load();
     },
     async returnCar(car) {
-      const w = this.waybills.find(x => !x.closed && x.garageNo === car.garageNo);
-      if (w) {
-        await WaybillService.close(w.id);
-        this.message = {ok: true, text: car.brand + ' ' + car.model + ' вернулся с линии, путевой лист ' + w.number + ' закрыт'};
+      this.pending = true;
+      const number = car.waybill?.split(' / ')[0];
+      const waybill = this.waybills.find(item => !item.closed && item.number === number);
+      try {
+        if (waybill) {
+          await WaybillService.close(waybill.id);
+          this.message = {ok: true, text: car.brand + ' ' + car.model + ' вернулся с линии, путевой лист ' + number + ' закрыт'};
+        } else {
+          this.message = {ok: false, text: 'Открытый путевой лист не найден. Данные выпуска обновлены.'};
+        }
+      } catch (error) {
+        this.message = {ok: false, text: apiErrorMessage(error, 'Не удалось закрыть путевой лист.')};
+      } finally {
+        await this.load();
+        this.pending = false;
       }
-      await this.load();
     }
   }
-}
+};
 </script>
 
 <style scoped>

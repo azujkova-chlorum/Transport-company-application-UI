@@ -6,7 +6,7 @@
         <button @click="exit" class="exit-btn">&#10006;</button>
       </div>
       <ul v-if="this.errors.length !== 0">
-        <li class="err-record" v-for:="(error, index) in errors" :key="index">{{error.details}}</li>
+        <li class="err-record" v-for="(error, index) in errors" :key="index">{{error.details || error.message}}</li>
       </ul>
       <div class="info-block">
         <fieldset class="block-item">
@@ -75,6 +75,7 @@
 </template>
 
 <script>
+import {apiErrorMessage} from "@/utils/ApiError";
 
 import {CarService} from "@/services/CarService";
 import {DriverService} from "@/services/DriverService";
@@ -105,19 +106,20 @@ export default {
       console.log(this.savedCar);
       CarService.saveCar(this.savedCar).then(result=>{
         console.log(result);
-        if(result.status===201){
+        if(result?.status===201){
           this.$emit('saveCar', result.data);
         }else {
-          this.errors = result.data.errors;
+          this.errors = result?.data?.errors || [{message: apiErrorMessage({response: result}, "Не удалось добавить транспортное средство.")}];
         }
       });
     },
     getFreeDrivers(){
-      DriverService.getFreeDrivers().then(result=>{
-        console.log(result.data);
+      DriverService.getFreeDrivers().then(result => {
         this.freeDrivers = this.freeDrivers.concat(result.data);
         this.setOptionsData();
-      })
+      }).catch(error => {
+        this.errors = [{details: apiErrorMessage(error, "Не удалось загрузить список свободных водителей.")}];
+      });
     },
     setOptionsData(){
       for(let i = 0;i < this.freeDrivers.length;i++){

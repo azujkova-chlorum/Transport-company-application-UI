@@ -75,6 +75,7 @@
 </template>
 
 <script>
+import {apiErrorMessage} from "@/utils/ApiError";
 import {CarService} from "@/services/CarService";
 import {DriverService} from "@/services/DriverService";
 
@@ -101,11 +102,12 @@ export default {
   },
   methods:{
     getFreeDrivers(){
-      DriverService.getFreeDrivers().then(result=>{
-        console.log(result.data);
+      DriverService.getFreeDrivers().then(result => {
         this.freeDrivers = this.freeDrivers.concat(result.data);
         this.setOptionsData();
-      })
+      }).catch(error => {
+        this.errors = [{details: apiErrorMessage(error, "Не удалось загрузить список свободных водителей.")}];
+      });
     },
     exit(){
       this.$emit("exit");

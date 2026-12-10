@@ -1,5 +1,7 @@
 <template>
   <div class="common-container">
+    <p v-if="error" role="alert" class="settings-error">{{ error }}</p>
+    <p v-if="saved" role="status">Данные для отчёта сохранены.</p>
     <div class="container-financial">
 
       <fieldset class="block-item">
@@ -16,24 +18,23 @@
         </div>
 
       </fieldset>
-      <fieldset class="block-item block-item-data">
+      <fieldset class="block-item block-item-data" :disabled="!canEdit || pending || !loaded">
         <legend class="bold-legend-financial">Данные для отчета</legend>
         <div class="financial-prop">
           <p class="financial-prop-data">Количество рабочих дней в году</p>
-          <select class="select-financial" name="" id="" v-model="reportData.numWorkingDays">
+          <select class="select-financial" aria-label="Количество рабочих дней в году" v-model="reportData.numWorkingDays">
             <option :value=NumWorkingDays.SEVEN.value>{{NumWorkingDays.SEVEN.value}}</option>
             <option :value=NumWorkingDays.SIX.value>{{ NumWorkingDays.SIX.value }}</option>
             <option :value=NumWorkingDays.FIFE.value>{{ NumWorkingDays.FIFE.value }}</option>
           </select>
-          <!--        <input class="financial-inp" v-model="reportData.numWorkingDays">-->
           <p class="financial-prop-data">Стоимость ТО-1, руб.</p>
-          <input class="financial-inp" v-model="reportData.to1Cost">
+          <input class="financial-inp" aria-label="Стоимость ТО-1" type="number" min="0" v-model.number="reportData.to1Cost">
           <p class="financial-prop-data">Стоимость ТО-2, руб.</p>
-          <input class="financial-inp" v-model="reportData.to2Cost">
+          <input class="financial-inp" aria-label="Стоимость ТО-2" type="number" min="0" v-model.number="reportData.to2Cost">
           <p class="financial-prop-data">Стоимость КР, руб.</p>
-          <input class="financial-inp" v-model="reportData.krCost">
+          <input class="financial-inp" aria-label="Стоимость КР" type="number" min="0" v-model.number="reportData.krCost">
         </div>
-        <button class="btn-financial" @click="updateReportData">Обновить</button>
+        <button v-if="canEdit" class="btn-financial" @click="updateReportData">Обновить</button>
       </fieldset>
     </div>
     <div>
@@ -80,6 +81,7 @@
 </template>
 
 <script>
+import {apiErrorMessage} from "@/utils/ApiError";
 import {FinancialReportService} from "@/services/FinancialReportService";
 import {NumWorkingDays} from "@/pages/main/components/financialReport/model/NumWorkingDays";
 import PlateNumber from "@/pages/main/components/cars/plateNumber/PlateNumber";
@@ -87,44 +89,62 @@ import PlateNumber from "@/pages/main/components/cars/plateNumber/PlateNumber";
 export default {
   name: "FinancialReport",
   components: {PlateNumber},
+  props: {canEdit: Boolean},
   data(){
     return {
       report:{},
       reportData:{},
+      loaded: false,
+      pending: false,
+      saved: false,
+      error: "",
       NumWorkingDays: NumWorkingDays
     }
   },
-  mounted() {
-    this.getFinancialReport();
-    this.getFinancialReportData();
+  async mounted() {
+    try {
+      [this.reportData, this.report] = await Promise.all([
+        FinancialReportService.getFinancialReportData(), FinancialReportService.getFinancialReport()
+      ]);
+      this.report.carFinancialReports.sort((a, b) => a.id - b.id);
+      this.loaded = true;
+    } catch (error) {
+      this.error = apiErrorMessage(error, "Не удалось загрузить финансовый прогноз.");
+    }
   },
   methods:{
     getAllCosts(car) {
       return car.costOfTo1 + car.costOfTo2 + car.costOfKr;
     },
-    getFinancialReport() {
-      FinancialReportService.getFinancialReport().then(res => {
-        res.carFinancialReports.sort((a, b)=>a.id - b.id);
-        this.report = res;
-      });
-    },
-    getFinancialReportData() {
-      FinancialReportService.getFinancialReportData().then(res => {
-        console.log(res);
-        this.reportData = res;
-      });
-    },
-    updateReportData() {
-      FinancialReportService.updateFinancialReportData(this.reportData).then(res => {
-        this.reportData = res;
-        this.getFinancialReport();
-      });
+    async updateReportData() {
+      if (!this.canEdit) return;
+      const costs = [this.reportData.to1Cost, this.reportData.to2Cost, this.reportData.krCost];
+      this.saved = false;
+      if (costs.some(value => !Number.isInteger(value) || value < 0)) {
+        this.error = "Укажите неотрицательные целые значения стоимости.";
+        return;
+      }
+
+      this.error = "";
+      this.pending = true;
+      try {
+        this.reportData = await FinancialReportService.updateFinancialReportData(this.reportData);
+        this.saved = true;
+        this.report = await FinancialReportService.getFinancialReport();
+        this.report.carFinancialReports.sort((a, b) => a.id - b.id);
+      } catch (error) {
+        this.error = apiErrorMessage(error, this.saved ? "Не удалось обновить прогноз." : "Не удалось сохранить параметры.");
+      } finally {
+        this.pending = false;
+      }
     }
   }
 }
 </script>
 
 <style scoped>
+.settings-error { color: #a93226; }
+
 .block-item{
   border-style: solid;
   border-width: 1px;

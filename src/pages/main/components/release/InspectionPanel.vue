@@ -1,12 +1,14 @@
 <template>
   <div class="rl-page insp">
     <p class="rl-title">Предрейсовый контроль технического состояния</p>
-    <p class="rl-sub">Выберите транспортное средство и отметьте каждый пункт проверки.</p>
+    <p class="rl-sub">Выберите транспортное средство и отметьте обязательные пункты проверки.</p>
 
+    <div v-if="loadError" class="rl-msg bad" role="alert">{{ loadError }}</div>
+    <div v-if="error" class="rl-msg bad" role="alert">{{ error }}</div>
     <div class="insp-layout">
       <div class="insp-cars">
         <button v-for="car in cars" :key="car.id"
-                :class="['insp-car', {selected: selected && selected.id === car.id}]" @click="select(car)">
+                :class="['insp-car', {selected: selected && selected.id === car.id}]" :disabled="pending" @click="select(car)">
           <span class="gn">{{ car.garageNo }}</span>
           <span class="nm">{{ car.brand }} {{ car.model }}</span>
           <span class="pl">{{ car.licensePlate }}</span>
@@ -20,7 +22,7 @@
         <div v-if="!selected" class="rl-card rl-muted">← Выберите транспортное средство из списка</div>
         <template v-else>
           <div v-if="result" :class="['rl-msg', result.passed ? 'ok' : 'bad']">
-            <b>{{ result.passed ? 'Контроль пройден, транспорт допущен к выпуску' : 'Контроль не пройден: транспорт заблокирован, создана заявка на ремонт' }}</b>
+            <b>{{ result.passed ? 'Контроль пройден' : 'Контроль не пройден: транспорт заблокирован, создана заявка на ремонт' }}</b>
             <div v-for="d in result.defects" :key="d">• {{ d }}</div>
           </div>
           <div class="rl-card">
@@ -36,7 +38,7 @@
             </div>
             <div class="insp-footer">
               <button class="rl-btn outline big" @click="allOk">Всё исправно</button>
-              <button class="rl-btn big" :disabled="!complete" @click="submit">Завершить проверку</button>
+              <button class="rl-btn big" :disabled="pending || loading || !complete" @click="submit">Завершить проверку</button>
             </div>
           </div>
         </template>
@@ -47,48 +49,69 @@
 
 <script>
 import {InspectionService} from "@/services/InspectionService";
+import {apiErrorMessage} from "@/utils/ApiError";
 
 export default {
   name: "InspectionPanel",
   data() {
-    return {cars: [], items: [], selected: null, answers: {}, result: null};
+    return {cars: [], items: [], selected: null, answers: {}, result: null, error: '', loadError: '', pending: false, loading: false, timer: null};
   },
   computed: {
     complete() {
-      return this.items.length > 0 && this.items.every(i => this.answers[i.id] && this.answers[i.id].ok !== undefined);
+      return this.items.length > 0 && this.items.every(item => !item.critical || this.answers[item.id]);
     }
   },
-  async mounted() {
-    this.items = await InspectionService.getCheckItems();
-    this.cars = await InspectionService.getCars();
+  mounted() {
+    this.load();
+    this.timer = setInterval(() => { if (!this.pending && !this.loading) this.load(); }, 5000);
+  },
+  beforeUnmount() {
+    clearInterval(this.timer);
   },
   methods: {
+    async load() {
+      this.loading = true;
+      try {
+        [this.items, this.cars] = await Promise.all([InspectionService.getCheckItems(), InspectionService.getCars()]);
+        this.loadError = '';
+      } catch (error) {
+        this.loadError = apiErrorMessage(error, 'Не удалось загрузить предрейсовый контроль.');
+      } finally {
+        this.loading = false;
+      }
+    },
     select(car) {
       this.selected = car;
       this.answers = {};
       this.result = null;
+      this.error = '';
     },
     setOk(item, ok) {
-      this.answers[item.id] = {ok: ok, comment: this.answers[item.id] ? this.answers[item.id].comment : ''};
+      this.answers[item.id] = {ok, comment: this.answers[item.id]?.comment || ''};
     },
     allOk() {
-      this.items.forEach(i => this.setOk(i, true));
+      this.items.forEach(item => this.setOk(item, true));
     },
     async submit() {
-      const body = {
-        carId: this.selected.id, kind: 'PRE',
-        results: this.items.map(i => ({checkItemId: i.id, ok: this.answers[i.id].ok, comment: this.answers[i.id].comment}))
-      };
-      const res = await InspectionService.inspect(body);
-      if (res && res.status === 201) this.result = res.data;
-      window.scrollTo(0, 0);
-      this.$el.scrollTop = 0;
-      this.$el.scrollIntoView();
-      this.answers = {};
-      this.cars = await InspectionService.getCars();
+      this.pending = true;
+      this.error = '';
+      this.result = null;
+      try {
+        const results = this.items.filter(item => this.answers[item.id])
+          .map(item => ({checkItemId: item.id, ...this.answers[item.id]}));
+        this.result = await InspectionService.inspect({carId: this.selected.id, kind: 'PRE', results});
+        this.answers = {};
+        this.cars = await InspectionService.getCars();
+      } catch (error) {
+        const fallback = this.result ? 'Контроль сохранён. Не удалось обновить список машин.' : 'Не удалось сохранить результаты контроля.';
+        this.error = apiErrorMessage(error, fallback);
+      } finally {
+        this.pending = false;
+        this.$el.scrollTop = 0;
+      }
     }
   }
-}
+};
 </script>
 
 <style scoped>
@@ -146,4 +169,12 @@ export default {
 .insp-bad.on { background: #c0392b !important; color: #fff; }
 .insp-comment { grid-column: 1 / 3; margin-top: 8px; font-size: 15px; padding: 8px; }
 .insp-footer { display: flex; justify-content: space-between; margin-top: 16px; }
+
+@media (max-width: 900px) {
+  .insp-layout { flex-direction: column; gap: 12px; }
+  .insp-cars { width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 6px; max-height: 180px; overflow-y: auto; }
+  .insp-check { width: 100%; }
+  .insp-footer { flex-wrap: wrap; gap: 8px; }
+}
+.insp-btns button, .insp-car { min-height: 44px; }
 </style>

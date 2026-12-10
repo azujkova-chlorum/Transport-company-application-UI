@@ -9,6 +9,8 @@
       <div class="rl-tile blue"><div class="n">{{ drivers.filter(d => d.admitted === null).length }}</div><div class="t">ещё не прошли осмотр</div></div>
     </div>
 
+    <div v-if="loadError" class="rl-msg bad" role="alert">{{ loadError }}</div>
+    <div v-if="error" class="rl-msg bad" role="alert">{{ error }}</div>
     <table class="rl-table">
       <tr><th>Водитель</th><th>Водительское удостоверение</th><th>Заключение сегодня</th><th></th></tr>
       <tr v-for="d in drivers" :key="d.id">
@@ -23,8 +25,8 @@
           <span v-else class="rl-chip gray">не проводился</span>
         </td>
         <td class="med-btns">
-          <button class="rl-btn" @click="mark(d, true)">Допустить</button>
-          <button class="rl-btn red" @click="mark(d, false)">Не допускать</button>
+          <button class="rl-btn" :disabled="pending || loading" @click="mark(d, true)">Допустить</button>
+          <button class="rl-btn red" :disabled="pending || loading" @click="mark(d, false)">Не допускать</button>
         </td>
       </tr>
     </table>
@@ -33,22 +35,46 @@
 
 <script>
 import {MedicalCheckService} from "@/services/MedicalCheckService";
+import {apiErrorMessage} from "@/utils/ApiError";
 
 export default {
   name: "MedicalPanel",
   data() {
-    return {drivers: []};
+    return {drivers: [], error: '', loadError: '', pending: false, loading: false, timer: null};
   },
-  async mounted() {
-    this.drivers = await MedicalCheckService.getDriversStatus();
+  mounted() {
+    this.load();
+    this.timer = setInterval(() => { if (!this.pending && !this.loading) this.load(); }, 5000);
+  },
+  beforeUnmount() {
+    clearInterval(this.timer);
   },
   methods: {
+    async load() {
+      this.loading = true;
+      try {
+        this.drivers = await MedicalCheckService.getDriversStatus();
+        this.loadError = '';
+      } catch (error) {
+        this.loadError = apiErrorMessage(error, 'Не удалось загрузить медосмотры.');
+      } finally {
+        this.loading = false;
+      }
+    },
     async mark(driver, admitted) {
-      await MedicalCheckService.save(driver.id, admitted);
-      this.drivers = await MedicalCheckService.getDriversStatus();
+      this.pending = true;
+      this.error = '';
+      try {
+        await MedicalCheckService.save(driver.id, admitted);
+        await this.load();
+      } catch (error) {
+        this.error = apiErrorMessage(error, 'Не удалось сохранить заключение.');
+      } finally {
+        this.pending = false;
+      }
     }
   }
-}
+};
 </script>
 
 <style scoped>
@@ -87,4 +113,10 @@ export default {
 .rl-card { background: #fff; border: 1px solid #e0e8e3; border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; }
 .rl-warn { color: #b9770e; font-weight: 700; }
 .med-btns button { margin-right: 8px; }
+
+.med-btns button { min-height: 44px; margin-bottom: 4px; white-space: nowrap; }
+@media (max-width: 900px) {
+  .rl-page { padding: 16px; }
+  .rl-table th, .rl-table td { padding: 8px 4px; }
+}
 </style>

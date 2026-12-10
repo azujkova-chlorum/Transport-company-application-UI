@@ -1,10 +1,12 @@
 <template>
   <div class="calendar-container">
+    <p v-if="error" role="alert">{{ error }}</p>
     <CalendarItem class="calendar-item" v-for="(carCalendar) in maintCalendar" :key="carCalendar" :carCalendar="carCalendar"></CalendarItem>
   </div>
 </template>
 
 <script>
+import {apiErrorMessage} from "@/utils/ApiError";
 import {CalendarService} from "@/services/CalendarService";
 import CalendarItem from "@/pages/main/components/calendar/CalendarItem";
 
@@ -14,7 +16,8 @@ export default {
 
   data(){
     return {
-      maintCalendar: []
+      maintCalendar: [],
+      error: ""
     }
   },
   mounted() {
@@ -25,6 +28,8 @@ export default {
       CalendarService.getCarsYearMaintCalendar().then(res => {
         res.calendar.sort((a, b)=>a.id - b.id);
         this.maintCalendar = res.calendar;
+      }).catch(error => {
+        this.error = apiErrorMessage(error, "Не удалось загрузить расписание.");
       });
     }
   }

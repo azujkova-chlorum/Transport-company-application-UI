@@ -6,7 +6,7 @@
         <button @click="exit" class="exit-btn">&#10006;</button>
       </div>
       <ul v-if="this.errors.length !== 0">
-        <li class="err-record" v-for:="(error, index) in errors" :key="index">{{error.details}}</li>
+        <li class="err-record" v-for="(error, index) in errors" :key="index">{{error.details || error.message}}</li>
       </ul>
       <div class="info-block">
         <fieldset class="block-item">
@@ -33,6 +33,7 @@
 </template>
 
 <script>
+import {apiErrorMessage} from "@/utils/ApiError";
 import {DriverService} from "@/services/DriverService";
 
 export default {
@@ -49,10 +50,10 @@ export default {
     },
     save(){
       DriverService.save(this.driverToSave).then(response=>{
-        if(response.status===201){
+        if(response?.status===201){
           this.$emit('save', response.data);
         }else {
-          this.errors = response.data.errors;
+          this.errors = response?.data?.errors || [{message: apiErrorMessage({response: response}, "Не удалось добавить водителя.")}];
         }
       });
     }

@@ -35,13 +35,10 @@ export default {
     login: async function (e) {
       e.preventDefault();
       let response = await LoginService.login(this.username, this.password);
-      console.log(response.status);
-      if (response.status === 200) {
-        console.log(response.status);
+      if (response?.status === 200) {
         this.$router.push({path: '/', replace: true});
       } else {
-        console.log(response);
-        this.errorMessage = response.data.message;
+        this.errorMessage = response?.data?.message || "Не удалось войти. Проверьте соединение и повторите попытку.";
         this.invalidCredentials = true;
       }
     }

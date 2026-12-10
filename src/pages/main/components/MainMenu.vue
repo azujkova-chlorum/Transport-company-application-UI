@@ -18,13 +18,13 @@
     <ReleasePanel v-if="this.selectedItem === 'release'"></ReleasePanel>
     <InspectionPanel v-if="this.selectedItem === 'inspection'"></InspectionPanel>
     <MedicalPanel v-if="this.selectedItem === 'medical'"></MedicalPanel>
-    <WorkOrdersPanel v-if="this.selectedItem === 'orders'"></WorkOrdersPanel>
+    <WorkOrdersPanel v-if="this.selectedItem === 'orders'" :can-process="hasRole(['ADMIN', 'MECHANIC'])"></WorkOrdersPanel>
     <CarsPanel v-if="this.selectedItem === 'cars'"></CarsPanel>
     <DriversPanel v-if="this.selectedItem === 'drivers'"></DriversPanel>
     <UsersPanel v-if="this.selectedItem ==='users'"></UsersPanel>
     <CorrectingPanel v-if="this.selectedItem === 'correcting'"></CorrectingPanel>
     <CalendarPanel v-if="this.selectedItem === 'calendar'"></CalendarPanel>
-    <FinancialReport v-if="this.selectedItem === 'report'"></FinancialReport>
+    <FinancialReport v-if="this.selectedItem === 'report'" :can-edit="hasRole(['ADMIN'])"></FinancialReport>
   </div>
 </template>
 
@@ -65,14 +65,8 @@ export default {
       this.$emit("changeMenuItem", event.target.outerText)
     },
     hasRole(rolesArr){
-      let roles = JSON.parse(localStorage.getItem('user')).roles;
-      console.log(roles);
-      for (let i=0; i<roles.length;i++){
-        if(rolesArr.indexOf(roles[i].replace("ROLE_", "")) !== -1){
-          return true;
-        }
-      }
-      return false;
+      const roles = JSON.parse(localStorage.getItem('user'))?.roles || [];
+      return rolesArr.some(role => roles.includes("ROLE_" + role));
     }
   }
 }

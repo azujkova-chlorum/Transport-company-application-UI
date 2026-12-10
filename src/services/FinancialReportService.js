@@ -2,34 +2,16 @@ import HTTP from "@/utils/HTTP";
 import {getHeaders} from "@/utils/AuthHeader";
 
 export const FinancialReportService = {
-    getFinancialReportData,
-    updateFinancialReportData,
-    getFinancialReport
-}
-
-async function getFinancialReportData() {
-    return await HTTP.get("/api/financial-report/data", getHeaders()).then(response => {
+    async getFinancialReportData() {
+        const response = await HTTP.get("/api/financial-report/data", getHeaders());
         return response.data;
-    }).catch(error => {
-        console.log(error.response)
-    });
-}
-
-async function updateFinancialReportData(reportData) {
-    return await HTTP.put("/api/financial-report/data", reportData, getHeaders()).then(response => {
+    },
+    async updateFinancialReportData(reportData) {
+        const response = await HTTP.put("/api/financial-report/data", reportData, getHeaders());
         return response.data;
-    }).catch(error => {
-        console.log(error.response)
-    });
-}
-
-async function getFinancialReport() {
-    return await HTTP.get("/api/financial-report", getHeaders()).then(response => {
+    },
+    async getFinancialReport() {
+        const response = await HTTP.get("/api/financial-report", getHeaders());
         return response.data;
-    }).catch(error => {
-        console.log(error.response)
-    });
-}
-
-
-
+    }
+};

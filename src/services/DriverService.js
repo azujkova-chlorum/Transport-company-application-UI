@@ -18,12 +18,8 @@ async function partialUpdate(carId, updatedFields){
     });
 }
 
-async function getFreeDrivers(){
-    return await HTTP.get("/api/drivers/free", getHeaders()).then(response => {
-        return response;
-    }).catch(error => {
-        console.log(error.response)
-    });
+async function getFreeDrivers() {
+    return HTTP.get("/api/drivers/free", getHeaders());
 }
 
 async function getAllDrivers(){
